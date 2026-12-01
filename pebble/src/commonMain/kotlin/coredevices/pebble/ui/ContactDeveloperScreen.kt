@@ -53,6 +53,9 @@ import coredevices.pebble.services.ContactResult
 import coredevices.ui.SignInDialog
 import coredevices.util.Platform
 import coredevices.util.isIOS
+import coredevices.pebble.util.safeFirebaseAuthState
+import coredevices.pebble.util.safeFirebaseCurrentUser
+import coredevices.pebble.util.safeFirebaseIdTokenChanged
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.auth.auth
 import kotlinx.coroutines.flow.map
@@ -78,9 +81,9 @@ fun ContactDeveloperScreen(
     val scope = rememberCoroutineScope()
     val logger = remember { Logger.withTag("ContactDeveloperScreen") }
 
-    val signedIn by Firebase.auth.authStateChanged
+    val signedIn by safeFirebaseAuthState()
         .map { it != null }
-        .collectAsState(Firebase.auth.currentUser != null)
+        .collectAsState(safeFirebaseCurrentUser() != null)
 
     var showSignInDialog by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
