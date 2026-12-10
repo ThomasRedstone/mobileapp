@@ -1,7 +1,7 @@
 {
     "architecture": "arm64",
     "description": "Pebble/Core watch companion",
-    "framework": "ubuntu-touch-24.04-1.x",
+    "framework": "$ENV{CLICK_FRAMEWORK}",
     "hooks": {
         "coreapp": {
             "apparmor": "coreapp.apparmor",
