@@ -26,30 +26,34 @@ import io.rebble.libpebblecommon.telemetry.DeviceTelemetry
 import kotlinx.coroutines.launch
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
-import java.io.RandomAccessFile
 
 // Held for the process lifetime so the underlying FileLock isn't released early by GC.
 private var singleInstanceLockChannel: java.nio.channels.FileChannel? = null
 
-// Ubuntu Touch's SIGSTOP-on-background lifecycle (see docs/ubuntu-touch-architectural-paths.md)
-// leaves old instances running indefinitely rather than exiting cleanly - a stale instance then
-// races a freshly launched one for the same BLE connection, corrupting both (observed live:
-// PPoG desync, "Unknown watch" in the UI). A lock file, not just "kill old processes before
-// deploying", covers the case a user relaunches from the launcher without redeploying too.
-private fun exitIfAnotherInstanceIsRunning() {
-    val lockFile = AppDirs.cacheDir().apply { mkdirs() }.resolve("single-instance.lock")
-    val channel = RandomAccessFile(lockFile, "rw").channel
-    if (channel.tryLock() == null) {
-        System.err.println("Another coreapp instance already holds $lockFile - exiting.")
-        kotlin.system.exitProcess(1)
+private val instanceLock by lazy { InstanceLock(AppDirs.cacheDir()) }
+
+private val headless = System.getenv("COREAPP_HEADLESS") == "1"
+
+// Two processes driving the same BLE connection corrupt it (observed live: PPoG desync,
+// "Unknown watch" in the UI). The backend service waits its turn; the UI asks it to hand over.
+private fun acquireSingleInstanceLock() {
+    singleInstanceLockChannel = if (headless) {
+        instanceLock.tryAcquire() ?: run {
+            System.err.println("${instanceLock.lockFile} is held - backend waiting for it.")
+            instanceLock.awaitLock()
+        }
+    } else {
+        instanceLock.acquireWithHandoff() ?: run {
+            System.err.println("Another coreapp instance still holds ${instanceLock.lockFile} - exiting.")
+            kotlin.system.exitProcess(1)
+        }
     }
-    singleInstanceLockChannel = channel
 }
 
 // Backend bring-up, shared by both the normal UI launch and headless mode below - nothing here
 // is Compose/AWT-specific; PebbleAppDelegate and everything under it is plain commonMain.
 internal fun initCoreapp() {
-    exitIfAnotherInstanceIsRunning()
+    acquireSingleInstanceLock()
 
     // $TMPDIR (see coreapp-launch.sh, docs/ubuntu-touch-poc-plan.md Phase 6) isn't created by
     // anything else, and Room's bundled SQLite driver needs it to already exist.
@@ -110,16 +114,13 @@ private fun forwardErrorsToTelemetry(libPebble: LibPebble) {
 fun main() {
     initCoreapp()
 
-    // TEMPORARY validation spike for docs/ubuntu-touch-poc-plan.md Phase 1's core-service split
-    // (see also docs/ubuntu-touch-architectural-paths.md) - same already-installed/AppArmor-
-    // permitted binary and entry point, gated by an env var rather than a separate main class,
-    // so it doesn't need its own exec grant. Proves the backend holds a connection with zero
-    // Compose/AWT/Xwayland involvement before committing to a real systemd --user daemon + IPC
-    // bridge. Not wired into coreapp-launch.sh - remove once diagnosed.
-    if (System.getenv("COREAPP_HEADLESS") == "1") {
-        Logger.withTag("Main").i { "COREAPP_HEADLESS=1: backend initialized, no UI - blocking forever" }
-        java.util.concurrent.CountDownLatch(1).await()
-        return
+    // Ubuntu Touch backend service (docs/ubuntu-touch-headless-backend.md). Exits when the UI asks
+    // for the lock; the kernel releases it on exit, and systemd restarts us to wait again.
+    if (headless) {
+        Logger.withTag("Main").i { "COREAPP_HEADLESS=1: backend running, no UI" }
+        instanceLock.awaitHandoffRequest()
+        Logger.withTag("Main").i { "UI asked for the watch connection - backend exiting" }
+        kotlin.system.exitProcess(0)
     }
 
     application {

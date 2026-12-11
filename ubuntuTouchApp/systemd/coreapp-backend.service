@@ -1,0 +1,13 @@
+[Unit]
+Description=Pebble (coreapp) backend: holds the watch connection while the UI is closed
+After=dbus.socket
+
+[Service]
+ExecStart=%h/.local/bin/coreapp-backend.sh
+Restart=always
+RestartSec=3
+Environment=XDG_RUNTIME_DIR=%t
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+
+[Install]
+WantedBy=default.target
