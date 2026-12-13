@@ -34,6 +34,7 @@ import io.rebble.libpebblecommon.web.LockerModel
 import io.rebble.libpebblecommon.web.LockerModelWrapper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,6 +112,7 @@ internal class WatchManagerTest {
     private var activeConnections = 0
     private var totalConnections = 0
     private var connectSuccess = false
+    private var disconnectWhileConnecting = false
     private var exceededMax = false
     private var lastPreviouslyConnected: Boolean? = null
 
@@ -120,8 +122,9 @@ internal class WatchManagerTest {
             MutableStateFlow<ConnectingPebbleState>(ConnectingPebbleState.Inactive(identifier))
 
         fun onDisconnection() {
-            activeConnections--
-            _disconnected.complete(ConnectionFailureReason.FailedToConnect)
+            if (_disconnected.complete(ConnectionFailureReason.FailedToConnect)) {
+                activeConnections--
+            }
         }
 
         override suspend fun connect(knownWatchProperties: KnownWatchProperties?, lastError: ConnectionFailureReason?) {
@@ -133,6 +136,10 @@ internal class WatchManagerTest {
                 throw IllegalStateException("too many active connections!")
             }
             _state.value = ConnectingPebbleState.Connecting(identifier)
+            if (disconnectWhileConnecting) {
+                onDisconnection()
+                awaitCancellation()
+            }
             delay(1.milliseconds)
             _state.value = ConnectingPebbleState.Negotiating(identifier, null)
             delay(1.milliseconds)
@@ -403,5 +410,19 @@ internal class WatchManagerTest {
 
         watchManager.requestConnection(identifier)
         watchManager.watches.first { totalConnections >= 1 && it.any { it is ConnectingPebbleDevice } }
+    }
+
+    @Test
+    fun disconnectBeforeConnectCompletesCountsAsFailure() = runTest(timeout = 5.seconds) {
+        disconnectWhileConnecting = true
+        val watchManager = create(backgroundScope)
+        watchManager.init()
+        yield()
+        watchManager.addScanResult(PebbleScanResult(identifier, name, 0, null))
+        watchManager.requestConnection(identifier)
+        watchManager.watches.first { watches ->
+            watches.any { (it.connectionFailureInfo?.times ?: 0) >= 3 }
+        }
+        assertFalse(exceededMax)
     }
 }

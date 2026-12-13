@@ -616,8 +616,10 @@ internal class WatchManager(
             // happen (e.g. bonding for 60 seconds), which otherwise would wait the entire 60
             // 60 seconds to finish, even after a disconnection.
             val disconnectDuringConnectionJob = connectionScope.launch {
-                pebbleConnector.disconnected.disconnected.await()
+                val reason = pebbleConnector.disconnected.disconnected.await()
                 logger.d("got disconnection (before connection)")
+                // cleanup() can cancel the connect coroutine before it records the failure.
+                device.updateFailureReason(reason)
                 connectionKoinScope.cleanup()
             }
 
