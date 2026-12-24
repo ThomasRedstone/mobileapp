@@ -152,6 +152,9 @@ kotlin {
             implementation(libs.dbus.java.transport.junixsocket)
             implementation(libs.junixsocket.common)
             implementation(libs.junixsocket.native.common)
+            implementation(libs.quickjs.kt)
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.ktor.websockets)
         }
 
         jvmTest.dependencies {
@@ -212,6 +215,17 @@ afterEvaluate {
         tasks.named("kspKotlinIosSimulatorArm64") {
             dependsOn("kspCommonMainKotlinMetadata")
         }
+    }
+}
+
+tasks.named<ProcessResources>("jvmProcessResources") {
+    from("src/androidMain/assets") {
+        include("startup.js")
+        into("pkjs")
+    }
+    from("src/iosMain/kotlin/io/rebble/libpebblecommon/js") {
+        include("JSTimeout.js", "XMLHTTPRequest.js", "WebSocket.js")
+        into("pkjs")
     }
 }
 

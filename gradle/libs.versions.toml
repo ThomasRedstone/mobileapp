@@ -25,6 +25,7 @@ kable = "0.43.1"
 dbusJava = "5.2.0"
 junixsocket = "2.10.1"
 kmpio = "0.3.0"
+quickjs = "1.1.4"
 androidx-core = "1.19.0"
 monitorVersion = "1.8.0"
 androidXTestVersion = "1.7.0"
@@ -106,6 +107,7 @@ ktor-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "kt
 ktor-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs" }
 ktor-client-contentNegotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-client-encoding = { module = "io.ktor:ktor-client-encoding", version.ref = "ktor" }
 ktor-client-serialization-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
