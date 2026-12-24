@@ -36,6 +36,9 @@ import coredevices.ui.PebbleWebviewNavigator
 import coredevices.ui.PebbleWebviewUrlInterceptor
 import coredevices.ui.SignInDialog
 import coredevices.util.emailOrNull
+import coredevices.pebble.util.safeFirebaseAuthState
+import coredevices.pebble.util.safeFirebaseCurrentUser
+import coredevices.pebble.util.safeFirebaseIdTokenChanged
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.auth.auth
 import io.ktor.http.encodeURLParameter
@@ -50,10 +53,10 @@ fun BatterySettingsScreen(navBarNav: NavBarNav, topBarParams: TopBarParams) {
     val apiConfig = koinInject<CommonApiConfig>()
     val settings = koinInject<Settings>()
     val analyticsEnabled = settings.getBoolean(KEY_ENABLE_MEMFAULT_UPLOADS, true)
-    val accountEmail by Firebase.auth.idTokenChanged
+    val accountEmail by safeFirebaseIdTokenChanged()
         .map { it?.emailOrNull }
         .distinctUntilChanged()
-        .collectAsState(Firebase.auth.currentUser?.emailOrNull)
+        .collectAsState(safeFirebaseCurrentUser()?.emailOrNull)
 
     var showSignInDialog by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf<String?>(null) }

@@ -148,6 +148,9 @@ import coredevices.util.models.RecommendedModel
 import coredevices.util.rememberUiContext
 import coredevices.util.transcription.PlatformSpeechRecognizer
 import coredevices.util.transcription.SpokenLanguageOptions
+import coredevices.pebble.util.safeFirebaseAuthState
+import coredevices.pebble.util.safeFirebaseCurrentUser
+import coredevices.pebble.util.safeFirebaseIdTokenChanged
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.auth.auth
 import coredevices.pebble.util.setCrashlyticsCollectionEnabled
@@ -332,10 +335,10 @@ fun rememberSettingsItemsState(navBarNav: NavBarNav?, snackbarDisplay: SnackbarD
     val pebbleFeatures = koinInject<PebbleFeatures>()
     val pebbleAccount = koinInject<PebbleAccount>()
     val loggedIn by pebbleAccount.loggedIn.collectAsState()
-    val coreUser by Firebase.auth.authStateChanged.map {
+    val coreUser by safeFirebaseAuthState().map {
         it?.emailOrNull
     }.distinctUntilChanged()
-        .collectAsState(Firebase.auth.currentUser?.emailOrNull)
+        .collectAsState(safeFirebaseCurrentUser()?.emailOrNull)
     val scope = rememberCoroutineScope()
     val appContext = koinInject<AppContext>()
     val appVersion = koinInject<CoreAppVersion>()

@@ -86,6 +86,8 @@ import coreapp.util.generated.resources.back
 import coredevices.pebble.rememberLibPebble
 import coredevices.pebble.ui.TopBarIconButtonWithToolTip
 import coredevices.pebble.ui.toPngBytes
+import coredevices.pebble.util.safeFirebaseAuthState
+import coredevices.pebble.util.safeFirebaseCurrentUser
 import io.rebble.libpebblecommon.connection.ConnectedPebble
 import coredevices.ui.CoreLinearProgressIndicator
 import coredevices.ui.PebbleElevatedButton
@@ -94,9 +96,7 @@ import coredevices.util.CoreConfigFlow
 import coredevices.util.Platform
 import coredevices.util.emailOrNull
 import coredevices.util.isIOS
-import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.auth.FirebaseUser
-import dev.gitlive.firebase.auth.auth
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -171,11 +171,11 @@ fun BugReportScreen(
         val (status, setStatus) = remember { mutableStateOf("") }
         val (sendingProgress, setSendingProgress) = remember { mutableStateOf<Double?>(null) }
         val scope = rememberCoroutineScope()
-        val user by Firebase.auth.authStateChanged.map {
+        val user by safeFirebaseAuthState().map {
             it?.emailOrNull ?: return@map null
             it.toUserProps()
         }.distinctUntilChanged()
-            .collectAsState(Firebase.auth.currentUser.toUserProps())
+            .collectAsState(safeFirebaseCurrentUser().toUserProps())
 
         val keyboardController = LocalSoftwareKeyboardController.current
         val canSendReports = bugReportProcessor.canSendReports()
