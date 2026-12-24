@@ -40,11 +40,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coredevices.coreapp.api.AtlasTicketDetails
 import coredevices.coreapp.api.BugReports
+import coredevices.pebble.util.safeFirebaseAuthState
+import coredevices.pebble.util.safeFirebaseCurrentUser
 import coredevices.ui.SignInButtons
 import coredevices.ui.verticalDragFix
 import coredevices.util.emailOrNull
-import dev.gitlive.firebase.Firebase
-import dev.gitlive.firebase.auth.auth
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -64,10 +64,10 @@ fun BugReportsListScreen(
         var error by remember { mutableStateOf<String?>(null) }
 
         // Get the authenticated user's email
-        val user by Firebase.auth.authStateChanged.map {
+        val user by safeFirebaseAuthState().map {
             it?.emailOrNull
         }.distinctUntilChanged()
-            .collectAsState(Firebase.auth.currentUser?.emailOrNull)
+            .collectAsState(safeFirebaseCurrentUser()?.emailOrNull)
 
         fun loadBugReports() {
             scope.launch {
