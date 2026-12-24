@@ -13,5 +13,6 @@ install_root_data:
   - manifest.json
   - coreapp.apparmor
   - coreapp.desktop
+  - coreapp.url-dispatcher
   - coreapp-launch.sh
   - coreapp

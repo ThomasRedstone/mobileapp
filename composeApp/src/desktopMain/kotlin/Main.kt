@@ -19,17 +19,24 @@ import coredevices.coreapp.firebase.initializeFirebase
 import coredevices.coreapp.ui.App
 import coredevices.coreapp.util.initLogging
 import coredevices.pebble.PebbleAppDelegate
+import coredevices.pebble.PebbleDeepLinkHandler
 import coredevices.pebble.watchModule
 import coredevices.util.AppDirs
+import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.di.receiveOpenedUris
 import io.rebble.libpebblecommon.telemetry.DeviceTelemetry
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
+import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
 import java.io.RandomAccessFile
 
 // Held for the process lifetime so the underlying FileLock isn't released early by GC.
 private var singleInstanceLockChannel: java.nio.channels.FileChannel? = null
+
+private var linkReceiver: AutoCloseable? = null
 
 // Ubuntu Touch's SIGSTOP-on-background lifecycle (see docs/ubuntu-touch-architectural-paths.md)
 // leaves old instances running indefinitely rather than exiting cleanly - a stale instance then
@@ -48,7 +55,7 @@ private fun exitIfAnotherInstanceIsRunning() {
 
 // Backend bring-up, shared by both the normal UI launch and headless mode below - nothing here
 // is Compose/AWT-specific; PebbleAppDelegate and everything under it is plain commonMain.
-internal fun initCoreapp() {
+internal fun initCoreapp(arguments: Array<String>) {
     exitIfAnotherInstanceIsRunning()
 
     // $TMPDIR (see coreapp-launch.sh, docs/ubuntu-touch-poc-plan.md Phase 6) isn't created by
@@ -71,6 +78,8 @@ internal fun initCoreapp() {
     initializeFirebase()
     DeviceTelemetry.init(serviceName = "coreapp", serviceVersion = appVersionFromEnv())
     DeviceTelemetry.event(eventKind = "app.start", message = "coreapp started")
+    val linkOpener = koinApp.koin.linkOpener()
+    receiveLinksWhileRunning(linkOpener)
     // Android's MainApplication.onCreate() is the only other place this gets called - nothing
     // else drives it, so without this LibPebble/GATT server/Bluetooth state never initialize.
     koinApp.koin.get<PebbleAppDelegate>().init()
@@ -81,6 +90,27 @@ internal fun initCoreapp() {
     // implements Errors, so this reaches the same event stream without depending on koinApp
     // resolving LibPebble earlier than PebbleAppDelegate.init() already does today.
     forwardErrorsToTelemetry(koinApp.koin.get())
+    arguments.filter { "://" in it }.forEach(linkOpener::open)
+}
+
+private fun Koin.linkOpener() = LinkOpener(
+    scope = GlobalScope,
+    isPhoneScriptReady = {
+        get<LibPebble>().watches.value
+            .filterIsInstance<ConnectedPebbleDevice>()
+            .firstNotNullOfOrNull { it.currentPKJSSession.value }
+            ?.sessionIsReady == true
+    },
+    handle = { get<PebbleDeepLinkHandler>().handle(it) },
+)
+
+private fun receiveLinksWhileRunning(linkOpener: LinkOpener) {
+    val appId = System.getenv("APP_ID") ?: return
+    try {
+        linkReceiver = receiveOpenedUris(appId) { it.forEach(linkOpener::open) }
+    } catch (e: Exception) {
+        Logger.withTag("Main").e(e) { "Can't receive links while running" }
+    }
 }
 
 // lomiri-app-launch sets APP_ID to "<package>_<hook>_<version>" (e.g.
@@ -96,7 +126,7 @@ private fun appVersionFromEnv(): String =
 // LibPebbleCoroutineScope isn't an option here for the same inner-Koin-instance reason noted
 // above.
 private fun forwardErrorsToTelemetry(libPebble: LibPebble) {
-    kotlinx.coroutines.GlobalScope.launch {
+    GlobalScope.launch {
         libPebble.userFacingErrors.collect { error ->
             DeviceTelemetry.event(
                 eventKind = "error.${error::class.simpleName}",
@@ -107,8 +137,8 @@ private fun forwardErrorsToTelemetry(libPebble: LibPebble) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-fun main() {
-    initCoreapp()
+fun main(arguments: Array<String>) {
+    initCoreapp(arguments)
 
     // TEMPORARY validation spike for docs/ubuntu-touch-poc-plan.md Phase 1's core-service split
     // (see also docs/ubuntu-touch-architectural-paths.md) - same already-installed/AppArmor-

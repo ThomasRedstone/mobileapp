@@ -5,7 +5,8 @@
     "hooks": {
         "coreapp": {
             "apparmor": "coreapp.apparmor",
-            "desktop": "coreapp.desktop"
+            "desktop": "coreapp.desktop",
+            "urls": "coreapp.url-dispatcher"
         }
     },
     "maintainer": "Thomas Redstone <redders@gmail.com>",

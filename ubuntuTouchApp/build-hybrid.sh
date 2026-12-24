@@ -20,7 +20,7 @@ file "$STAGE/image/coreapp/bin/coreapp" | grep -q 'ARM aarch64'
 file "$STAGE/image/coreapp/lib/runtime/lib/server/libjvm.so" | grep -q 'ARM aarch64'
 mkdir "$STAGE/payload"
 cp -a "$STAGE/image/coreapp" "$STAGE/payload/coreapp"
-for name in clickable.yaml manifest.json coreapp.apparmor coreapp.desktop coreapp-launch.sh; do cp "$HERE/$name" "$STAGE/payload/$name"; done
+for name in clickable.yaml manifest.json coreapp.apparmor coreapp.desktop coreapp.url-dispatcher coreapp-launch.sh; do cp "$HERE/$name" "$STAGE/payload/$name"; done
 cp "$ROOT/LICENSE" "$STAGE/payload/coreapp/PORT-UPSTREAM-LICENSE"
 python3 "$HERE/inventory-package.py" --root "$STAGE/payload/coreapp" --source "$ROOT" --packager "$UT_ARM_PACKAGER_IMAGE"
 # renameat2 no-replace keeps a competing/new output intact.
