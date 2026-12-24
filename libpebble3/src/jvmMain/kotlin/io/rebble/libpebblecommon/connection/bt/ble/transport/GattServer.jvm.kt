@@ -42,6 +42,7 @@ import kotlin.uuid.Uuid
 private val logger = Logger.withTag("GattServer")
 
 private const val GATT_APP_PATH = "/io/rebble/pebble/ppog"
+private const val ADVERTISEMENT_PATH = "$GATT_APP_PATH/advertisement0"
 // Under the firmware's own ack-timeout budget (5-6s) so a watch that never subscribes fails
 // this send before the watch itself would already be timing out the exchange.
 private val NOTIFY_SUBSCRIBE_TIMEOUT = 4.seconds
@@ -211,6 +212,16 @@ actual class GattServer(
     private val characteristicsByUuid = ConcurrentHashMap<String, ExportedCharacteristic>()
     private var servicesAdded = CompletableDeferred<Unit>()
     private var connection: DBusConnection? = null
+    private val advertisement = AdvertisementGate(
+        register = { advertisingManager().RegisterAdvertisement(DBusPath(ADVERTISEMENT_PATH), emptyMap()) },
+        unregister = { advertisingManager().UnregisterAdvertisement(DBusPath(ADVERTISEMENT_PATH)) },
+        onError = { message, e -> logger.e(e) { message } },
+    )
+
+    private fun advertisingManager(): LEAdvertisingManager1 {
+        val conn = connection ?: error("no bus connection")
+        return conn.getRemoteObject("org.bluez", resolveAdapterPath(conn), LEAdvertisingManager1::class.java)
+    }
 
     private val _characteristicReadRequest = MutableSharedFlow<ServerCharacteristicReadRequest>(
         extraBufferCapacity = 16,
@@ -308,16 +319,8 @@ actual class GattServer(
                     logger.e(e) { "RegisterApplication failed" }
                 }
 
-                val advertisementPath = "$GATT_APP_PATH/advertisement0"
-                conn.exportObject(advertisementPath, ExportedAdvertisement(advertisementPath))
-                try {
-                    val advertisingManager = conn.getRemoteObject(
-                        "org.bluez", resolveAdapterPath(conn), LEAdvertisingManager1::class.java,
-                    )
-                    advertisingManager.RegisterAdvertisement(DBusPath(advertisementPath), emptyMap())
-                } catch (e: Exception) {
-                    logger.e(e) { "RegisterAdvertisement failed" }
-                }
+                conn.exportObject(ADVERTISEMENT_PATH, ExportedAdvertisement(ADVERTISEMENT_PATH))
+                advertisement.sync()
 
                 logger.d("gatt server ready")
             } catch (e: Exception) {
@@ -349,7 +352,7 @@ actual class GattServer(
         }
         try {
             conn.getRemoteObject("org.bluez", resolveAdapterPath(conn), LEAdvertisingManager1::class.java)
-                .UnregisterAdvertisement(DBusPath("$GATT_APP_PATH/advertisement0"))
+                .UnregisterAdvertisement(DBusPath(ADVERTISEMENT_PATH))
         } catch (e: Exception) {
             // Best-effort, same as UnregisterApplication above - conn.disconnect() below would
             // clean this up regardless (BlueZ unregisters everything tied to a dropped
@@ -365,10 +368,15 @@ actual class GattServer(
 
     actual fun registerDevice(identifier: PebbleBleIdentifier, sendChannel: SendChannel<ByteArray>) {
         registeredDevices[identifier.asString] = sendChannel
+        advertisement.deviceRegistered(identifier.asString)
+        libPebbleCoroutineScope.launch { advertisement.sync() }
     }
 
     actual fun unregisterDevice(identifier: PebbleBleIdentifier) {
         registeredDevices.remove(identifier.asString)
+        advertisement.deviceUnregistered(identifier.asString)
+        // Must finish before the next connect attempt.
+        advertisement.sync()
     }
 
     actual suspend fun sendData(
