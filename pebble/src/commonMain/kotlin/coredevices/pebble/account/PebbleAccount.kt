@@ -9,8 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.time.Duration.Companion.seconds
+
+// UsersDao.user has no value until a sign-in settles, which never happens where Firebase isn't set
+// up (desktop, Ubuntu Touch). A watch app's script blocks on this, and so does stopping that script
+// to start the next watch app's.
+private val USER_WAIT = 2.seconds
 
 interface PebbleAccount {
     val loggedIn: StateFlow<String?>
@@ -69,7 +76,7 @@ class PebbleTokenProvider(
     private val pebbleAccount: PebbleAccount,
 ) : TokenProvider {
     override suspend fun getDevToken(): String? {
-        val userConfig = usersDao.user.firstOrNull()
+        val userConfig = withTimeoutOrNull(USER_WAIT) { usersDao.user.firstOrNull() }
         return userConfig?.user?.rebbleUserToken ?: userConfig?.user?.pebbleUserToken ?: pebbleAccount.devToken.value
     }
 }
