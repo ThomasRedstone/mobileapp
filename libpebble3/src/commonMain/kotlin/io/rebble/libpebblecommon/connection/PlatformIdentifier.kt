@@ -7,6 +7,7 @@ import io.rebble.libpebblecommon.connection.bt.ble.transport.impl.peripheralFrom
 
 sealed class PlatformIdentifier {
     data class BlePlatformIdentifier(val peripheral: Peripheral, val autoConnect: Boolean) : PlatformIdentifier()
+    data class DbusBlePlatformIdentifier(val address: String) : PlatformIdentifier()
     data class SocketPlatformIdentifier(val addr: String) : PlatformIdentifier()
     data class BtClassicPlatformIdentifier(val identifier: PebbleBtClassicIdentifier) : PlatformIdentifier()
 }
@@ -29,7 +30,9 @@ class RealCreatePlatformIdentifier(
         name: String,
         lastAttemptFailed: Boolean,
     ): PlatformIdentifier? = when (identifier) {
-        is PebbleBleIdentifier -> {
+        is PebbleBleIdentifier -> if (!blePlatformConfig.usesKable) {
+            PlatformIdentifier.DbusBlePlatformIdentifier(identifier.asString)
+        } else {
             val autoConnect = blePlatformConfig.supportsGattAutoConnect &&
                     lastAttemptFailed && bleConfig.value.autoConnectAfterFailure
             peripheralFromIdentifier(identifier, name, autoConnect)?.let {

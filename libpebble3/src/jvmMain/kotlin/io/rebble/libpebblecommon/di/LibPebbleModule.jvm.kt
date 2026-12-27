@@ -108,6 +108,7 @@ actual val platformModule: Module = module {
             // busctl/dbus-python control BlueZ directly rather than through an OS
             // BLE stack with its own autoConnect/GATT-cache semantics.
             supportsGattAutoConnect = false,
+            usesKable = false,
             // requestMtu()/getMtu() don't do real negotiation here - with this true,
             // Mtu.update() drove the MTU StateFlow through 23 -> 339 -> 23 every connect
             // (requestMtu() echoing the request, immediately overwritten by getMtu()'s hardcoded
