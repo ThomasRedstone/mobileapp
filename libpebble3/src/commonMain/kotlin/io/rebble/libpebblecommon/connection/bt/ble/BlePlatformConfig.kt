@@ -22,6 +22,9 @@ data class BlePlatformConfig(
     val supportsBtClassic: Boolean = false,
     val supportsPpogResetCharacteristic: Boolean = false,
     val supportsGattAutoConnect: Boolean = false,
+    /** Whether connections go through a Kable Peripheral. Each one holds native resources until
+     *  closed, which only KableGattConnector does. */
+    val usesKable: Boolean = true,
     /** Writing true tells the watch's firmware to never request a connection-parameter change
      *  itself again ("Pebble will never request a connection parameter change") - fine on
      *  platforms whose OS/app then actually manages priority (Android does), but on a platform
