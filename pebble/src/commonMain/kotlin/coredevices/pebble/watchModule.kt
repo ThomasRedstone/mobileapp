@@ -18,6 +18,7 @@ import coredevices.pebble.firmware.BatteryChargedNotifier
 import coredevices.pebble.firmware.Cohorts
 import coredevices.pebble.firmware.FirmwareUpdateCheck
 import coredevices.pebble.firmware.FirmwareUpdateUiTracker
+import coredevices.pebble.firmware.GitHubReleases
 import coredevices.pebble.firmware.RealBatteryChargedNotifier
 import coredevices.pebble.firmware.RealFirmwareUpdateUiTracker
 import coredevices.pebble.firmware.postWatchFullyChargedNotification
@@ -189,6 +190,7 @@ val watchModule = module {
     singleOf(::AnalyticsIngest)
     singleOf(::AnalyticsHeartbeatQueue)
     singleOf(::ContactDeveloperApi)
+    singleOf(::GitHubReleases)
     factoryOf(::Cohorts)
     singleOf(::FirmwareUpdateCheck)
     factoryOf(::PebbleFeatures)
