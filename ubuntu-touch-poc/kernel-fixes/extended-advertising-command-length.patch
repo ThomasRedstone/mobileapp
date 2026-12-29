@@ -1,0 +1,24 @@
+diff --git a/net/bluetooth/hci_request.c b/net/bluetooth/hci_request.c
+index 76bd6b122..c8cc85cfe 100644
+--- a/net/bluetooth/hci_request.c
++++ b/net/bluetooth/hci_request.c
+@@ -1221,7 +1221,8 @@ void __hci_req_update_scan_rsp_data(struct hci_request *req, u8 instance)
+ 		cp.operation = LE_SET_ADV_DATA_OP_COMPLETE;
+ 		cp.frag_pref = LE_SET_ADV_DATA_NO_FRAG;
+ 
+-		hci_req_add(req, HCI_OP_LE_SET_EXT_SCAN_RSP_DATA, sizeof(cp),
++		hci_req_add(req, HCI_OP_LE_SET_EXT_SCAN_RSP_DATA,
++			    offsetof(typeof(cp), data) + len,
+ 			    &cp);
+ 	} else {
+ 		struct hci_cp_le_set_scan_rsp_data cp;
+@@ -1364,7 +1365,8 @@ void __hci_req_update_adv_data(struct hci_request *req, u8 instance)
+ 		cp.operation = LE_SET_ADV_DATA_OP_COMPLETE;
+ 		cp.frag_pref = LE_SET_ADV_DATA_NO_FRAG;
+ 
+-		hci_req_add(req, HCI_OP_LE_SET_EXT_ADV_DATA, sizeof(cp), &cp);
++		hci_req_add(req, HCI_OP_LE_SET_EXT_ADV_DATA,
++			    offsetof(typeof(cp), data) + len, &cp);
+ 	} else {
+ 		struct hci_cp_le_set_adv_data cp;
+ 
