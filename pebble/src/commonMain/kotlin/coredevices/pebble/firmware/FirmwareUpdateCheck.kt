@@ -19,6 +19,7 @@ import kotlin.time.Instant
 class FirmwareUpdateCheck(
     private val memfault: Memfault,
     private val engDashOta: EngDashOta,
+    private val gitHubReleases: GitHubReleases,
     private val cohorts: Cohorts,
     private val coreConfig: CoreConfigFlow,
     private val clock: Clock = Clock.System,
@@ -88,7 +89,7 @@ class FirmwareUpdateCheck(
         return if (CommonBuildKonfig.MEMFAULT_TOKEN != null) {
             memfault.getLatestFirmware(watch)
         } else {
-            cohorts.getLatestFirmware(watch)
+            gitHubReleases.getLatestFirmware(watch)
         }
     }
 
