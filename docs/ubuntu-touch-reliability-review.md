@@ -442,3 +442,187 @@ hash" bug (see the composeApp/CoreAppVersion fix elsewhere this session) is fixe
 else about the request still isn't accepted server-side (worth checking whether `mobilePlatform=
 desktop` itself is an unrecognized value to that API, separate from the version-format issue).
 Not investigated further tonight; doesn't block anything.
+
+
+## 2026-10-25: advertisement failure isolated below the app
+
+FP4, kernel `4.19.265-perf+`, BlueZ `5.85`, coreapp `0.1.67`.
+The watch was paired/encrypted but timed out initializing forward PPoG.
+Bluetooth restart through a one-shot phone-manager root payload plus app
+relaunch did not by itself fix advertisement registration. Temporary
+`bluetoothctl advertise on` unblocked negotiation and `TimeMessage.SetUTC`
+at 01:47:16 BST. The connection remained after that advertiser exited.
+
+Controlled D-Bus tests then showed why registration appeared intermittent.
+`tests/ut-bluetooth/advertisement-cache-probe.py` registered and unregistered
+the same peripheral advertisement sequentially, without changing the watch
+pairing. Observed output:
+
+```text
+empty-first FAIL
+empty-repeat SUCCESS
+name-first FAIL
+name-repeat SUCCESS
+empty-after-name FAIL
+empty-repeat-again SUCCESS
+```
+
+An earlier three-cycle test consistently failed empty/name registrations
+and accepted Discoverable=true/false registrations; the HCI trace shows
+that acceptance alone is not evidence that advertising data was accepted.
+In `/tmp/pebble-adv-probe-btmon.log` on the phone (private, do not publish),
+LE Set Extended Scan Response Data (0x2038) has parameter length 35 even
+when its data length is 0 or 13. The controller responds Invalid HCI
+Command Parameters (0x12), propagated as MGMT Invalid Parameters (0x0d).
+LE Set Extended Advertising Data (0x2037) also has parameter length 35
+for 3 bytes of data and is rejected.
+
+Inspected upstream port source:
+https://github.com/ubports/kernel-fairphone-sm7225/blob/c9c03e2488bc97e569579651e3a517029b1bd059/net/bluetooth/hci_request.c
+`__hci_req_update_scan_rsp_data` and `__hci_req_update_adv_data` both
+submit sizeof(cp), including the entire 31-byte data array. Extended
+commands need the four-byte header plus the actual data length. Both
+functions update the cached bytes/length before command acceptance; an
+identical repeat skips sending the previously rejected command. This
+explains the controlled failure/success sequence. The public source
+matches the captured behavior; the running kernel build's exact source
+revision has not been independently established.
+
+Candidate minimal kernel correction:
+`ubuntu-touch-poc/kernel-fixes/extended-advertising-command-length.patch`.
+It adjusts both extended command lengths, preserving the fixed lengths
+required by the separate legacy commands. Not built, flashed, or proven
+on a corrected kernel. Required acceptance: first registration after a
+fresh controller start, alternating data and repeated registrations;
+HCI lengths must equal 4+data_length with no controller rejection, then
+watch cold-connect/time-sync and suspend/reconnect without a helper
+advertiser. Cache updates after failed commands also deserve hardening.
+App readiness/error handling remains useful, but blind retries can merely
+exploit this stale cache and are not a substitute for the kernel fix.
+
+Root diagnostic payloads were unregistered after use. `pm lock` runs
+locally; remote root execution here used temporary `pm --ssh ... payload`
+followed by `payload-rm`, without storing a recurring repair.
+
+### Same investigation: verified baseline and two additional failures
+
+The source used for the actual build is the GitLab reference-port kernel,
+`ubports/porting/reference-device-ports/android11/fairphone-4/kernel-fairphone-sm7225`,
+commit `e711799d588eb290348ad84a679e23fe5dc67dc5`, rather than the older GitHub
+mirror inspected initially. The port pipeline matching the running kernel's
+2026-08-04 build timestamp is `2732274964`, port commit
+`48256c4d0d452fd30f2ee6fa36ce6e5ecaa9113c`. Its build trace is not publicly
+accessible; exactness was instead checked against the running image.
+
+The `ubports_fp4_defconfig` output matches `/proc/config.gz` exactly. Using
+Android Clang r383902 and the pie-gsi GCC/binutils toolchains, the unmodified
+50,907,152-byte Image was reproduced byte-for-byte except for two 20-byte GNU
+build IDs (kernel and vDSO). Differences at offsets 26764024 and 39641992
+were independently matched to the ELF note build IDs. Everything else,
+including executable instructions, matches. Reproduction required:
+
+- Mapping the assembly `__FILE__` prefix to the original build directory.
+- Retaining the stock embedded kheaders archive (its generator includes
+  filesystem timestamps/ownership in the tarball).
+- Fixing `techpack-dirs` to the stock link order: display, data, camera,
+  video, audio, stub. `techpack/Kbuild` uses an unsorted `find`, so directory
+  enumeration otherwise changes driver layout and relocation addresses.
+
+Stock active-slot boot image SHA256:
+`02bbe61d0a8c3643d8e4a61118966e84ad3c104e963737c87ede8b74ca648593`.
+Both boot partitions were backed up on the phone before any changes. The
+active image was also copied off-device and its hash verified. Packaging
+with LineageOS mkbootimg reproduced the stock boot-image contents exactly;
+its AVB footer uses algorithm NONE and a SHA256 hash descriptor. Candidate
+packaging keeps the original ramdisk, DTB, command line and offsets, with
+an updated hash footer. A persistent copy of artifacts and stock rollback
+image is kept under `/home/tom/.local/share/fp4-kernel/20261025/` on the
+workstation; build workspace is `/home/tom/.cache/fp4-kernel-20261025/`.
+
+The length-only kernel was first booted temporarily with `fastboot boot`,
+without writing a boot partition. Twelve sequential advertisements then
+registered successfully; the real HCI trace confirmed correct lengths and
+successful responses for both affected data commands. The check is
+`tests/ut-bluetooth/check-advertising-hci.py`. However, the app/watch test
+revealed two further problems that earlier workarounds had concealed:
+
+1. **App connection ownership:** `buildSystemBusConnection()` used
+   dbus-java's default shared, reference-counted connection. A watch
+   connector calls `disconnect()` during disconnect and again during
+   close. Those calls consume other owners' references, eventually
+   closing the GATT server's bus connection. A capture showed BlueZ
+   explicitly removing its services and advertisement about three seconds
+   after registration, followed by adapter polling failing NotConnected.
+   `withShared(false)` gives each component its own connection. The
+   private-bus regression `SystemBusOwnershipProbe.java` fails with the old
+   helper and passes five double-cleanups with the corrected helper.
+   A compiled replacement of only `BluezDbus_jvmKt.class` was installed
+   into the existing 0.1.67 app library with a stock-hash guard, backup,
+   and verification that all other JAR entry contents are unchanged. This
+   is a local app patch, not a new click release. An app upgrade must carry
+   the source change or deliberately replace this custom installation.
+
+2. **Kernel mixes advertising command families during connection:** once
+   the app's advertisement stayed registered, every outgoing connect
+   consistently failed. `hci_connect_le()` sends legacy opcode 0x200a to
+   disable advertising even after extended advertising was enabled. The
+   controller responds Command Disallowed (0x0c), MGMT reports Busy, and
+   no connection is made. `extended-advertising-connect-disable.patch`
+   calls the existing `__hci_req_disable_advertising()` helper instead;
+   it already selects extended versus legacy correctly. This is separate
+   from the two variable-length command corrections.
+
+No repeated root repair is intended for these kernel images. The user
+explicitly chose manual OTA installation with review of every new image;
+`system-image-cli --set auto_download=0` was applied (previous value 1).
+Never automatically replay the old boot image over a future OTA. Review
+its source/configuration, boot image and module compatibility, and check
+whether the fixes have already landed before rebuilding or installing.
+
+
+### Final installation outcome, 2026-10-25
+
+Kernel build #3 (both kernel patches) was temporarily booted and passed exact HCI
+length/response checks, eight advertisement registrations, a complete watch
+handshake/time sync and intentional disconnect/automatic reconnect. It was then
+flashed to boot_a and booted normally. Root readback matches candidate SHA256
+5ca931e5668c86c21de44c2ab20a3601d0be672b56eea4f6590a9fee9145e58f; boot_b is
+unchanged. Normal boot sent SetUTC at 2026-10-25 01:42:17 UTC and connected fully.
+The app ownership patch remains installed. Root OTA auto_download is 0 (the root
+setting was previously 2, separate from the user's CLI database). All temporary
+root payloads were unregistered; the kernel will not auto-replay after an OTA.
+
+The full current record and remaining observations are in
+`~/own/ut/bluetooth.md`, including background 0x2036 advertising-parameter
+rejections that did not block these tests and untested long-duration battery/
+suspend behavior. Durable rollback/artifacts: ~/.local/share/fp4-kernel/20261025/.
+
+
+## 2026-10-25: longer observation and workflow review
+
+Short post-flash tests passed, but the link disconnected at 01:59:32 UTC after
+syncing at 01:42. Later reconnects reported le-connection-abort-by-local. A
+130-second HCI capture showed the target accept-list add/remove but no target
+advertisements or LE Create Connection. Peer power/proximity was not verified;
+this alone does not prove bluetoothd state exhaustion. Extended advertising
+parameter 0x2036/0x0c repeats remain, with a newer upstream advertising-state
+fix identified as an untested backport candidate. See ~/own/ut/bluetooth.md.
+
+Separately, Settings was live-reproduced to throw at WatchSettingsScreen.kt:335
+because Firebase is uninitialized; the prior frame remains while the process
+stays alive. Restart restored Apps/Health/Notifications navigation. The successful
+01:42 session also logged missing JVM JsRunner registration, preventing a
+companion app from initializing. These workflows require app fixes independently
+of Bluetooth. Full findings and capture plan:
+~/own/ut/pebble-workflow-review-20261025.md and
+~/own/ut/phone-stability-review-20261025.md. Kernel MR preparation is local only;
+no MR, push or public comment was made.
+
+
+## 2026-12-29: the patched kernel is probably no longer installed
+
+The phone now runs a kernel built on 2026-12-03, which arrived with a system
+update. The public `halium-11.0` branch still has neither fix, and both patches
+in `ubuntu-touch-poc/kernel-fixes/` still apply to it. Whether the running
+kernel has them was not tested on the phone. The watch connects and works
+without the custom kernel.
